@@ -1,5 +1,15 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
 <meta charset="UTF-8">
+<!-- viewport: le dice al celular que use su ancho real (sin esto, lo muestra "chiquito" como en un computador).
+     No bloqueamos el zoom a propósito: ayuda a quien necesita agrandar la letra. -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#9A5F1C">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pan Dorado">
 <title>Pan Dorado Costos</title>
+<meta name="claude:search" content="Calculadora de costos para una panadería: lista de precios de ingredientes, costo y margen de ganancia por producto, editor de recetas y ajustes de luz, gas y mano de obra. Se ve en el celular con colores dorados y botones grandes. Funciona en modo demostración con cuentas de prueba.">
 
 <!-- TIPOGRAFÍAS -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -169,6 +179,9 @@ body {
 /* PANTALLA OTROS COSTOS */
 .stit { font-family: var(--tipo-titulo); font-size: 22px; font-weight: 600; margin-bottom: 3px; letter-spacing: -.3px; color: var(--cafe-oscuro); }
 .ssub { font-size: 12.5px; color: var(--gris); margin-bottom: 16px; }
+.viejo { color: var(--rojo); font-weight: 700; }
+.sinfecha { color: var(--amarillo); font-weight: 600; }
+.horacalc { font-size: 22px; font-weight: 800; color: var(--dorado-hondo); padding: 6px 0; }
 .uact { text-align: center; font-size: 11px; color: var(--gris); padding: 3px 0 12px; }
 .aii { margin-bottom: 13px; }
 .alb  { font-size: 13px; font-weight: 600; color: var(--cafe-medio); margin-bottom: 3px; display: block; }
@@ -204,7 +217,7 @@ body {
 .login-msg { margin-top: 14px; background: var(--rojo-claro); color: var(--rojo); border-radius: 12px; padding: 12px 14px; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .login-info { margin-top: 16px; background: var(--amarillo-claro); color: var(--amarillo); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.4; font-weight: 600; }
 /* Badge de modo en la esquina del header */
-.usr { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.usr { position: static; margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
 .usr button { background: rgba(255,255,255,.22); color: var(--blanco); border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
 .usr-badge { border-radius: 999px; padding: 2px 8px; font-size: 10.5px; letter-spacing: .6px; }
 .usr-badge.demo { background: var(--amarillo-claro); color: var(--amarillo); }
@@ -216,6 +229,8 @@ body {
 .cargando .spin { display: inline-block; width: 28px; height: 28px; border: 3px solid var(--borde); border-top-color: var(--dorado); border-radius: 50%; animation: girar .7s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
 </style>
+</head>
+<body>
 
 <!-- =============================================
      ENCABEZADO
@@ -246,6 +261,7 @@ body {
   <div class="card"><p class="ctit">🍬 Rellenos y especiales</p><div id="g-especiales"></div></div>
   <div class="card"><p class="ctit">🌿 Sabores y extras</p><div id="g-extras"></div></div>
   <button class="btnp" onclick="guardarPrecios()">Guardar precios</button>
+  <button class="cancelbtn" style="margin-top:10px" onclick="confirmarVigentes()">✔ Todos los precios siguen vigentes hoy</button>
 </div>
 
 <!-- =============================================
@@ -274,6 +290,15 @@ body {
     </div>
     <p class="ssub">Tocá una receta para editarla</p>
     <div class="card" id="lista-rec"></div>
+    <div class="card" style="margin-top:12px">
+      <p class="ctit">📥 Importar recetas</p>
+      <p style="font-size:12px;color:var(--gris);margin-bottom:10px;line-height:1.5">
+        Carga un archivo .json con todas las recetas. Reemplaza las que hay ahora.
+      </p>
+      <input type="file" id="imp-file" style="display:none" onchange="leerArchivoRecetas(event)">
+      <button class="cancelbtn" onclick="document.getElementById('imp-file').click()">Elegir archivo…</button>
+      <div id="imp-zona" style="margin-top:12px"></div>
+    </div>
   </div>
 </div>
 
@@ -287,25 +312,54 @@ body {
   <div class="card">
     <p class="ctit">⚡ Energía eléctrica</p>
     <div class="aii">
-      <label class="alb">Costo por minuto de máquina ($)</label>
-      <p class="adsc">Recibo de luz ÷ minutos totales de máquinas al mes.</p>
-      <input type="number" class="ain" id="aj-luz" value="148" inputmode="numeric">
+      <label class="alb">Valor del kWh en el recibo de luz ($)</label>
+      <p class="adsc">Búscalo en el recibo como "valor unitario" o "$/kWh".</p>
+      <input type="number" class="ain" id="aj-kwh" step="0.01" inputmode="decimal" oninput="previewEnergia()">
     </div>
+    <div class="aii">
+      <label class="alb">Potencia de cada máquina</label>
+      <p class="adsc">Está en la placa metálica de la máquina (1.000 W = 1 kW).</p>
+      <div class="maqgrid">
+        <div class="maqf"><label>Horno (kW)</label><input type="number" id="aj-kw-h" step="0.1" inputmode="decimal" oninput="previewEnergia()"></div>
+        <div class="maqf"><label>Amasadora (kW)</label><input type="number" id="aj-kw-am" step="0.1" inputmode="decimal" oninput="previewEnergia()"></div>
+        <div class="maqf"><label>Cilindro (kW)</label><input type="number" id="aj-kw-ci" step="0.1" inputmode="decimal" oninput="previewEnergia()"></div>
+        <div class="maqf"><label>Batidora (kW)</label><input type="number" id="aj-kw-ba" step="0.1" inputmode="decimal" oninput="previewEnergia()"></div>
+      </div>
+    </div>
+    <p class="adsc" id="aj-luz-calc" style="line-height:1.6"></p>
   </div>
   <div class="card">
     <p class="ctit">🔥 Gas</p>
     <div class="aii">
-      <label class="alb">Costo por minuto de horno/freidora ($)</label>
-      <p class="adsc">Calculado del recibo Bioagrícola.</p>
-      <input type="number" class="ain" id="aj-gas" value="27" inputmode="numeric">
+      <label class="alb">Valor del gas en el recibo del mes ($)</label>
+      <p class="adsc">Solo el gas: sin el aseo de Bioagrícola.</p>
+      <input type="number" class="ain" id="aj-gasmes" inputmode="numeric" oninput="previewEnergia()">
+    </div>
+    <div class="maqgrid">
+      <div class="maqf"><label>Horas al día de horno y freidora</label><input type="number" id="aj-horas" step="0.1" inputmode="decimal" oninput="previewEnergia()"></div>
+      <div class="maqf"><label>Días de trabajo al mes</label><input type="number" id="aj-dias" inputmode="numeric" oninput="previewEnergia()"></div>
+    </div>
+    <div class="aii" style="margin-top:10px">
+      <label class="alb">Costo de 1 minuto de gas (se calcula solo)</label>
+      <div class="horacalc" id="aj-gas-calc">$0</div>
     </div>
   </div>
   <div class="card">
     <p class="ctit">👷 Mano de obra</p>
     <div class="aii">
-      <label class="alb">Valor de 1 hora de trabajo ($)</label>
-      <p class="adsc">Salario mensual ÷ días ÷ horas.</p>
-      <input type="number" class="ain" id="aj-labor" value="5931" inputmode="numeric">
+      <label class="alb">Salario mensual de un trabajador ($)</label>
+      <p class="adsc">Cada diciembre se cambia aquí, una sola vez.</p>
+      <input type="number" class="ain" id="aj-salario" value="1750905" inputmode="numeric" oninput="previewLabor()">
+    </div>
+    <div class="aii">
+      <label class="alb">Carga prestacional (%)</label>
+      <p class="adsc">Salud, pensión, ARL, cesantías, vacaciones e intereses. En tu Excel da 39,2%. Pon 0 para no incluirla.</p>
+      <input type="number" class="ain" id="aj-carga" value="39.2" step="0.1" inputmode="decimal" oninput="previewLabor()">
+    </div>
+    <div class="aii">
+      <label class="alb">Valor de 1 hora de trabajo (se calcula solo)</label>
+      <p class="adsc">Salario × (1 + carga) ÷ 240 horas al mes.</p>
+      <div class="horacalc" id="aj-labor-calc">$0</div>
     </div>
   </div>
   <div class="card">
@@ -334,8 +388,8 @@ body {
   <div class="card" style="margin-top:12px">
     <p class="ctit">ℹ️ Acerca de</p>
     <p style="font-size:13px;color:var(--gris);line-height:1.6">
-      Los precios se guardan en este celular. Las recetas se guardan en la nube (Firebase) protegidas con tu cuenta de Google.<br><br>
-      Versión 2.0 · Panadería Pan Dorado · 2025
+      Los precios, los ajustes y las recetas se guardan en la nube (Firebase), protegidos con tu cuenta de Google. Son los mismos en todos los celulares autorizados.<br><br>
+      Versión 2.2 · Panadería Pan Dorado · 2026
     </p>
   </div>
 </div>
@@ -458,27 +512,27 @@ if (MODO_REAL) {
 // DATOS: INGREDIENTES (igual que antes)
 // =============================================
 const ING = {
-  harina_trigo:    { n:'Harina de trigo',        p:1430,  u:'libra',   c:'bulto 100 lb',    g:'harinas' },
-  almidon:         { n:'Almidón',                p:6184,  u:'libra',   c:'25 lb',            g:'harinas' },
-  fecula:          { n:'Fécula',                 p:2600,  u:'libra',   c:'25 lb',            g:'harinas' },
+  harina_trigo:    { n:'Harina de trigo',        p:1350,  u:'libra',   c:'bulto 100 lb',    g:'harinas' },
+  almidon:         { n:'Almidón',                p:7200,  u:'libra',   c:'25 lb',            g:'harinas' },
+  fecula:          { n:'Fécula',                 p:3050,  u:'libra',   c:'25 lb',            g:'harinas' },
   harina_maiz:     { n:'Harina de maíz',         p:2000,  u:'libra',   c:'1 kg',             g:'harinas' },
   premezcla_bono:  { n:'Premezcla pan de bono',  p:5900,  u:'libra',   c:'25 lb',            g:'harinas' },
   premezcla:       { n:'Premezcla general',       p:5000,  u:'libra',   c:'2.5 kg',           g:'harinas' },
-  premezcla_bun:   { n:'Premezcla buñuelo',      p:3800,  u:'libra',   c:'1 @',              g:'harinas' },
+  premezcla_bun:   { n:'Premezcla buñuelo',      p:4400,  u:'libra',   c:'1 @',              g:'harinas' },
   azucar:          { n:'Azúcar',                 p:1790,  u:'libra',   c:'bulto 100 lb',    g:'basicos' },
   sal:             { n:'Sal',                    p:77,    u:'onza',    c:'6 lb',              g:'basicos' },
   agua:            { n:'Agua',                   p:333,   u:'litro',   c:'factura mensual',   g:'basicos' },
-  levadura:        { n:'Levadura',               p:344,   u:'onza',    c:'1 lb',              g:'basicos' },
+  levadura:        { n:'Levadura',               p:425,   u:'onza',    c:'1 lb',              g:'basicos' },
   polvo_hornear:   { n:'Polvo de hornear',       p:513,   u:'onza',    c:'1 kg',              g:'basicos' },
   avena:           { n:'Avena',                  p:2200,  u:'libra',   c:'2 lb',              g:'basicos' },
-  grasa:           { n:'Grasa',                  p:4667,  u:'libra',   c:'15 kg',             g:'grasas'  },
-  vitina:          { n:'Vitina (margarina)',      p:5200,  u:'libra',   c:'5 lb',              g:'grasas'  },
-  huevos:          { n:'Huevos',                 p:467,   u:'unidad',  c:'cubeta 30 und',     g:'proteinas' },
-  queso_c:         { n:'Queso costeño',          p:9000,  u:'libra',   c:'1 lb',              g:'proteinas' },
+  grasa:           { n:'Grasa',                  p:3667,  u:'libra',   c:'15 kg',             g:'grasas'  },
+  vitina:          { n:'Vitina (margarina)',      p:5766,  u:'libra',   c:'5 lb',              g:'grasas'  },
+  huevos:          { n:'Huevos',                 p:533,   u:'unidad',  c:'cubeta 30 und',     g:'proteinas' },
+  queso_c:         { n:'Queso costeño',          p:13000,  u:'libra',   c:'1 lb',              g:'proteinas' },
   queso_dc:        { n:'Queso doble crema',      p:9000,  u:'libra',   c:'5 lb',              g:'proteinas' },
-  jamon:           { n:'Jamón',                  p:13100, u:'libra',   c:'1 lb',              g:'proteinas' },
+  jamon:           { n:'Jamón',                  p:13700, u:'libra',   c:'1 lb',              g:'proteinas' },
   salchichas:      { n:'Salchichas',             p:2013,  u:'unidad',  c:'paquete 11 und',    g:'proteinas' },
-  chicharron:      { n:'Chicharrón',             p:4200,  u:'libra',   c:'1 lb',              g:'proteinas' },
+  chicharron:      { n:'Chicharrón',             p:6000,  u:'libra',   c:'1 lb',              g:'proteinas' },
   pollo:           { n:'Pollo',                  p:8500,  u:'libra',   c:'1 lb',              g:'proteinas' },
   cuajada:         { n:'Cuajada',                p:4000,  u:'libra',   c:'30 kg',             g:'proteinas' },
   leche:           { n:'Leche',                  p:6000,  u:'litro',   c:'1 L',               g:'proteinas' },
@@ -527,7 +581,27 @@ const CUENTAS_DEMO = [
 // =============================================
 let precios  = {};
 let pventa   = {};
-let ajustes  = { luz:148, gas:27, labor:5931, umbBueno:30, umbBajo:0 };
+// Valores base de los ajustes. El salario y la carga prestacional se cambian
+// en la pantalla "Otros costos"; la hora de trabajo se calcula sola.
+// tarifaKwh: valor del kWh en el recibo de luz.  kw: potencia de cada máquina (kW).
+// gasMes: valor SOLO del gas en el recibo (sin aseo).  horasGas: horas al día de horno + freidora.
+const AJUSTES_BASE = { tarifaKwh:888.15, kw:{ h:10, am:10, ci:10, ba:10 },
+                       gasMes:220745, horasGas:5.2, diasMes:26,
+                       salario:1750905, carga:39.2, umbBueno:30, umbBajo:0 };
+let ajustes  = { ...AJUSTES_BASE, labor:0, luzMin:{}, gas:0 };
+let fechas   = {};   // última fecha (AAAA-MM-DD) en que cambió cada precio
+// Hora de trabajo = salario x (1 + carga prestacional) / 240 horas al mes
+function recalcLabor() {
+  ajustes.labor = Math.round(ajustes.salario * (1 + ajustes.carga / 100) / 240);
+  // LUZ: costo de 1 minuto de cada máquina = potencia (kW) ÷ 60 × tarifa del kWh
+  ajustes.luzMin = {};
+  Object.keys(MAQUINAS).forEach(k => { ajustes.luzMin[k] = (ajustes.kw[k] || 0) / 60 * ajustes.tarifaKwh; });
+  // GAS: costo de 1 minuto = gas del mes ÷ minutos de horno y freidora en el mes
+  const minMes = ajustes.horasGas * ajustes.diasMes * 60;
+  ajustes.gas = minMes > 0 ? ajustes.gasMes / minMes : 0;
+}
+const MAQUINAS = { h:'Horno', am:'Amasadora', ci:'Cilindro', ba:'Batidora' };
+recalcLabor();
 let recetas  = [];
 let sesion   = null;   // { correo, nombre, rol }
 
@@ -591,6 +665,49 @@ const Nube = {
       try {
         localStorage.setItem('pd_demo_recetas', JSON.stringify(lista));
       } catch(e) {}
+      return true;
+    }
+  },
+
+  // Leer los precios y ajustes compartidos (documento "ajustes")
+  async leerAjustes() {
+    if (MODO_REAL) {
+      try {
+        const doc = await db.collection('datos').doc('ajustes').get();
+        if (doc.exists) return doc.data();
+      } catch(err) {
+        console.error('Error leyendo ajustes:', err);
+      }
+      return null;
+    } else {
+      try {
+        const g = localStorage.getItem('pd_demo_ajustes');
+        if (g) return JSON.parse(g);
+      } catch(e) {}
+      return null;
+    }
+  },
+
+  // Guardar precios, fechas y ajustes (lo que hay en memoria ahora)
+  async guardarAjustes() {
+    if (!sesion || sesion.rol !== 'admin') return false;
+    const datos = {
+      precios, fechas,
+      ajustes: { tarifaKwh:ajustes.tarifaKwh, kw:ajustes.kw, gasMes:ajustes.gasMes,
+                 horasGas:ajustes.horasGas, diasMes:ajustes.diasMes, salario:ajustes.salario,
+                 carga:ajustes.carga, umbBueno:ajustes.umbBueno, umbBajo:ajustes.umbBajo }
+    };
+    if (MODO_REAL) {
+      try {
+        await db.collection('datos').doc('ajustes').set(datos);
+        return true;
+      } catch(err) {
+        console.error('Error guardando ajustes:', err);
+        toast('❌ Error guardando en la nube');
+        return false;
+      }
+    } else {
+      try { localStorage.setItem('pd_demo_ajustes', JSON.stringify(datos)); } catch(e) {}
       return true;
     }
   }
@@ -688,8 +805,12 @@ async function abrirApp() {
   // Leer las recetas desde la nube (o localStorage en demo)
   recetas = await Nube.leerRecetas();
 
-  // Asignar precios de venta guardados
-  recetas.forEach(r => { if (pventa[r.id] == null) pventa[r.id] = r.pv; });
+  // Leer precios y ajustes compartidos (iguales en todos los celulares)
+  aplicarAjustes(await Nube.leerAjustes());
+
+  // El precio de venta vive dentro de cada receta (también compartido)
+  pventa = {};
+  recetas.forEach(r => { pventa[r.id] = r.pv; });
 
   // Ocultar login, mostrar app
   document.getElementById('login').hidden = true;
@@ -740,32 +861,73 @@ function fp(v) {
   return '$' + Math.round(v).toLocaleString('es-CO');
 }
 
+function hoyISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function diasDesde(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.round((Date.now() - new Date(y, m-1, d).getTime()) / 86400000);
+}
+function esc(t) {
+  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// Pone en pantalla los precios y ajustes (de la nube, o los valores base)
+function aplicarAjustes(sh) {
+  precios = {};
+  Object.keys(ING).forEach(id => {
+    precios[id] = (sh && sh.precios && sh.precios[id] != null) ? sh.precios[id] : ING[id].p;
+  });
+  fechas  = (sh && sh.fechas) || {};
+  const g = (sh && sh.ajustes) || {};
+  ajustes = { ...AJUSTES_BASE, ...g, kw:{ ...AJUSTES_BASE.kw, ...(g.kw || {}) }, labor:0, luzMin:{}, gas:0 };
+  delete ajustes.luz;   // valores viejos (antes de calcular con el recibo)
+  recalcLabor();
+  pintarAjustes();
+  pintarFechaGeneral();
+}
+
+function pintarAjustes() {
+  document.getElementById('aj-kwh').value     = ajustes.tarifaKwh;
+  Object.keys(MAQUINAS).forEach(k => { document.getElementById('aj-kw-' + k).value = ajustes.kw[k]; });
+  document.getElementById('aj-gasmes').value  = ajustes.gasMes;
+  document.getElementById('aj-horas').value   = ajustes.horasGas;
+  document.getElementById('aj-dias').value    = ajustes.diasMes;
+  previewEnergia();
+  document.getElementById('aj-salario').value = ajustes.salario;
+  document.getElementById('aj-carga').value   = ajustes.carga;
+  document.getElementById('umb-bueno').value  = ajustes.umbBueno;
+  document.getElementById('umb-bajo').value   = ajustes.umbBajo;
+  document.getElementById('aj-labor-calc').textContent = fp(ajustes.labor);
+}
+
+// Muestra el costo por minuto de luz (cada máquina) y de gas mientras se escribe
+function previewEnergia() {
+  const v = id => parseFloat(document.getElementById(id).value) || 0;
+  const t = v('aj-kwh');
+  document.getElementById('aj-luz-calc').innerHTML = Object.keys(MAQUINAS)
+    .map(k => `${MAQUINAS[k]}: <b>${fp(v('aj-kw-' + k) / 60 * t)}</b>/min`).join(' · ');
+  const min = v('aj-horas') * v('aj-dias') * 60;
+  document.getElementById('aj-gas-calc').textContent = fp(min > 0 ? v('aj-gasmes') / min : 0) + ' por minuto';
+}
+
+// Muestra la hora de trabajo mientras se escribe el salario o la carga
+function previewLabor() {
+  const sal = parseFloat(document.getElementById('aj-salario').value) || 0;
+  const car = parseFloat(document.getElementById('aj-carga').value)   || 0;
+  document.getElementById('aj-labor-calc').textContent = fp(sal * (1 + car / 100) / 240);
+}
+
+function pintarFechaGeneral() {
+  const f = Object.values(fechas).sort().pop();
+  document.getElementById('hdrsub').textContent = f
+    ? 'Precios actualizados el ' + f.split('-').reverse().join('/')
+    : 'Aún sin fecha de actualización';
+}
+
 function cargar() {
-  try {
-    const ps = localStorage.getItem('pd_precios');
-    precios = ps ? JSON.parse(ps) : {};
-    Object.keys(ING).forEach(id => { if (precios[id] == null) precios[id] = ING[id].p; });
-
-    const pv = localStorage.getItem('pd_ventas');
-    pventa = pv ? JSON.parse(pv) : {};
-
-    const aj = localStorage.getItem('pd_ajustes');
-    if (aj) ajustes = { ...ajustes, ...JSON.parse(aj) };
-
-    document.getElementById('aj-luz').value    = ajustes.luz;
-    document.getElementById('aj-gas').value    = ajustes.gas;
-    document.getElementById('aj-labor').value  = ajustes.labor;
-    document.getElementById('umb-bueno').value = ajustes.umbBueno;
-    document.getElementById('umb-bajo').value  = ajustes.umbBajo;
-
-    const f = localStorage.getItem('pd_fecha');
-    if (f) {
-      document.getElementById('uact').textContent   = 'Actualizado el ' + f;
-      document.getElementById('hdrsub').textContent = 'Actualizado el ' + f;
-    } else {
-      document.getElementById('hdrsub').textContent = 'Ingresá los precios y guardá';
-    }
-  } catch(e) {}
+  aplicarAjustes(null);
 }
 
 function badge(pct) {
@@ -787,9 +949,10 @@ function calcIng(ing) {
 
 function calcRec(r) {
   const ci = r.i.reduce((s, ing) => s + calcIng(ing), 0);
-  const minLuz = (r.h||0) + (r.am||0) + (r.ci||0) + (r.ba||0);
-  const minGas = r.gas ? (r.h || 0) : 0;
-  const ce  = minLuz * ajustes.luz;
+  // Luz: cada máquina con su propio costo por minuto
+  const ce  = Object.keys(MAQUINAS).reduce((s, k) => s + (r[k] || 0) * ajustes.luzMin[k], 0);
+  // Gas: minutos de horno (si usa gas) + minutos de freidora
+  const minGas = (r.gas ? (r.h || 0) : 0) + (r.fr || 0);
   const cg  = minGas * ajustes.gas;
   const cl  = r.ht   * ajustes.labor;
   const tot = ci + ce + cg + cl;
@@ -805,18 +968,24 @@ const GRUPOS = {
 };
 
 function renderPrecios() {
+  let viejos = 0;
   Object.keys(GRUPOS).forEach(g => {
     const el = document.getElementById(GRUPOS[g]);
     el.innerHTML = '';
     Object.keys(ING).forEach(id => {
       const ing = ING[id];
       if (ing.g !== g) return;
+      const f = fechas[id];
+      const dias = f ? diasDesde(f) : null;
+      const vencido = (dias === null || dias > 30);
+      if (vencido) viejos++;
+      const edad = dias === null ? 'sin fecha' : (dias <= 0 ? 'actualizado hoy' : 'hace ' + dias + ' días');
       const div = document.createElement('div');
       div.className = 'iitem';
       div.innerHTML = `
         <div class="inm">
           <div class="nm">${ing.n}</div>
-          <div class="un">Por ${ing.u} · ${ing.c}</div>
+          <div class="un">Por ${ing.u} · ${ing.c} · <span class="${dias === null ? 'sinfecha' : (vencido ? 'viejo' : '')}">${edad}</span></div>
         </div>
         <div class="pw">
           <span>$</span>
@@ -827,31 +996,51 @@ function renderPrecios() {
       el.appendChild(div);
     });
   });
+  document.getElementById('uact').textContent = viejos > 0
+    ? '⚠️ ' + viejos + ' precios sin fecha o con más de 30 días. Revísalos.'
+    : '✅ Todos los precios están al día';
 }
 
 function guardarPrecios() {
+  const hoy = hoyISO();
   Object.keys(ING).forEach(id => {
     const el = document.getElementById('pi-' + id);
-    if (el) precios[id] = parseFloat(el.value) || 0;
+    if (!el) return;
+    const nuevo = parseFloat(el.value) || 0;
+    if (nuevo !== precios[id]) fechas[id] = hoy;   // solo los que cambiaron
+    precios[id] = nuevo;
   });
-  localStorage.setItem('pd_precios', JSON.stringify(precios));
-  const f = new Date().toLocaleDateString('es-CO', {
-    day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'
-  });
-  localStorage.setItem('pd_fecha', f);
-  document.getElementById('uact').textContent   = 'Actualizado el ' + f;
-  document.getElementById('hdrsub').textContent = 'Actualizado el ' + f;
+  Nube.guardarAjustes().then(ok => { if (!ok) toast('🔒 Tu cuenta no puede cambiar precios'); });
+  pintarFechaGeneral();
+  renderPrecios();
   renderCostos();
   toast('Precios guardados');
 }
 
+// Un toque para decir "revisé todos y siguen vigentes hoy"
+function confirmarVigentes() {
+  const hoy = hoyISO();
+  Object.keys(ING).forEach(id => { fechas[id] = hoy; });
+  Nube.guardarAjustes();
+  pintarFechaGeneral();
+  renderPrecios();
+  toast('Todos los precios confirmados hoy');
+}
+
 function guardarAjustes() {
-  ajustes.luz      = parseFloat(document.getElementById('aj-luz').value)    || 148;
-  ajustes.gas      = parseFloat(document.getElementById('aj-gas').value)    || 27;
-  ajustes.labor    = parseFloat(document.getElementById('aj-labor').value)  || 5931;
-  ajustes.umbBueno = parseFloat(document.getElementById('umb-bueno').value) || 30;
-  ajustes.umbBajo  = parseFloat(document.getElementById('umb-bajo').value)  || 0;
-  localStorage.setItem('pd_ajustes', JSON.stringify(ajustes));
+  const num = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
+  ajustes.tarifaKwh = num('aj-kwh', AJUSTES_BASE.tarifaKwh);
+  Object.keys(MAQUINAS).forEach(k => { ajustes.kw[k] = num('aj-kw-' + k, 10); });
+  ajustes.gasMes   = num('aj-gasmes', AJUSTES_BASE.gasMes);
+  ajustes.horasGas = num('aj-horas', AJUSTES_BASE.horasGas);
+  ajustes.diasMes  = num('aj-dias', AJUSTES_BASE.diasMes);
+  ajustes.salario  = num('aj-salario', AJUSTES_BASE.salario);
+  ajustes.carga    = num('aj-carga', AJUSTES_BASE.carga);
+  ajustes.umbBueno = num('umb-bueno', 30);
+  ajustes.umbBajo  = num('umb-bajo', 0);
+  recalcLabor();
+  pintarAjustes();
+  Nube.guardarAjustes().then(ok => { if (!ok) toast('🔒 Tu cuenta no puede cambiar ajustes'); });
   renderCostos();
   toast('Cambios guardados');
 }
@@ -870,11 +1059,11 @@ function renderCostos() {
     const [bc, bt] = badge(pct);
 
     let maqRows = '';
-    if (r.h  > 0) maqRows += `<div class="dfil"><span class="dc">Horno — luz (${r.h} min)</span><span class="dv">${fp(r.h * ajustes.luz)}</span></div>`;
+    Object.keys(MAQUINAS).forEach(k => {
+      if (r[k] > 0) maqRows += `<div class="dfil"><span class="dc">${MAQUINAS[k]} — luz (${r[k]} min)</span><span class="dv">${fp(r[k] * ajustes.luzMin[k])}</span></div>`;
+    });
     if (r.gas && r.h > 0) maqRows += `<div class="dfil"><span class="dc">Horno — gas (${r.h} min)</span><span class="dv">${fp(r.h * ajustes.gas)}</span></div>`;
-    if (r.am > 0) maqRows += `<div class="dfil"><span class="dc">Amasadora (${r.am} min)</span><span class="dv">${fp(r.am * ajustes.luz)}</span></div>`;
-    if (r.ci > 0) maqRows += `<div class="dfil"><span class="dc">Cilindro (${r.ci} min)</span><span class="dv">${fp(r.ci * ajustes.luz)}</span></div>`;
-    if (r.ba > 0) maqRows += `<div class="dfil"><span class="dc">Batidora (${r.ba} min)</span><span class="dv">${fp(r.ba * ajustes.luz)}</span></div>`;
+    if (r.fr > 0) maqRows += `<div class="dfil"><span class="dc">Freidora — gas (${r.fr} min)</span><span class="dv">${fp(r.fr * ajustes.gas)}</span></div>`;
 
     const d = document.createElement('div');
     d.className = 'pcard';
@@ -931,9 +1120,10 @@ function togDet(id) {
 function updVenta(id) {
   const pv  = parseFloat(document.getElementById('pvi-' + id).value) || 0;
   pventa[id] = pv;
-  localStorage.setItem('pd_ventas', JSON.stringify(pventa));
   const r   = recetas.find(x => x.id === id);
   if (!r) return;
+  r.pv = pv;            // el precio de venta se guarda dentro de la receta (compartido)
+  persistirRecetas();
   const cs  = calcRec(r);
   const mg  = pv - cs.pu;
   const pct = pv > 0 ? (mg / pv) * 100 : 0;
@@ -1019,6 +1209,8 @@ function abrirEditor(id) {
         <input type="number" value="${r.ci}" min="0" inputmode="numeric" oninput="updMaq('${id}','ci',this.value)"></div>
       <div class="maqf"><label>Batidora</label>
         <input type="number" value="${r.ba}" min="0" inputmode="numeric" oninput="updMaq('${id}','ba',this.value)"></div>
+      <div class="maqf"><label>Freidora (solo gas)</label>
+        <input type="number" value="${r.fr || 0}" min="0" inputmode="numeric" oninput="updMaq('${id}','fr',this.value)"></div>
     </div>
     <div class="mfld" style="margin-top:12px">
       <label>Horas de mano de obra</label>
@@ -1049,11 +1241,10 @@ function nuevaReceta() {
   recetas.push({
     id, n:'Nueva receta', e:'🍞', u:10, gas:true,
     i:[{ id:'harina_trigo', c:1, u:'libra' }],
-    h:0, am:0, ci:0, ba:0, ht:1, pv:1000
+    h:0, am:0, ci:0, ba:0, fr:0, ht:1, pv:1000
   });
   pventa[id] = 1000;
   persistirRecetas();
-  localStorage.setItem('pd_ventas', JSON.stringify(pventa));
   renderRecetas();
   renderCostos();
   abrirEditor(id);
@@ -1073,7 +1264,6 @@ function borrarReceta(id) {
   recetas = recetas.filter(r => r.id !== id);
   delete pventa[id];
   persistirRecetas();
-  localStorage.setItem('pd_ventas', JSON.stringify(pventa));
   cerrarModal();
   renderRecetas();
   renderCostos();
@@ -1101,6 +1291,79 @@ function guardarReceta(id) {
   cerrarModal();
   renderCostos();
   toast('Receta guardada');
+}
+
+// =============================================
+// IMPORTAR RECETAS DESDE UN ARCHIVO .json
+// 1) se lee el archivo  2) se VALIDA  3) se muestra un resumen
+// 4) solo si el administrador confirma, se guarda en la nube.
+// =============================================
+let recetasPorImportar = null;
+
+function validarRecetas(l) {
+  if (!Array.isArray(l) || l.length === 0) throw new Error('El archivo no trae una lista de recetas.');
+  const ids = new Set();
+  l.forEach((r, k) => {
+    const n = (r && r.n) ? r.n : 'receta ' + (k + 1);
+    if (!r || !r.id || ids.has(r.id)) throw new Error('Receta sin id o repetida: ' + n);
+    ids.add(r.id);
+    if (!(r.u > 0)) throw new Error(n + ': las unidades deben ser mayores que 0.');
+    if (!Array.isArray(r.i) || r.i.length === 0) throw new Error(n + ': no tiene ingredientes.');
+    r.i.forEach(g => {
+      if (!ING[g.id]) throw new Error(n + ': ingrediente desconocido "' + g.id + '".');
+      if (!(g.c >= 0)) throw new Error(n + ': cantidad inválida en ' + ING[g.id].n + '.');
+    });
+    ['h','am','ci','ba','ht','pv'].forEach(c => {
+      if (typeof r[c] !== 'number') throw new Error(n + ': falta el dato "' + c + '".');
+    });
+  });
+  return l;
+}
+
+function leerArchivoRecetas(ev) {
+  const f = ev.target.files[0];
+  ev.target.value = '';
+  const zona = document.getElementById('imp-zona');
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      let datos;
+      try { datos = JSON.parse(rd.result); }
+      catch (e) { throw new Error('Ese archivo no es de recetas. Elige "recetas-pan-dorado.json".'); }
+      const lista = validarRecetas(datos);
+      recetasPorImportar = lista;
+      zona.innerHTML = `
+        <p class="zpreg" style="color:var(--cafe-oscuro)">Se van a <b>reemplazar</b> las ${recetas.length} recetas actuales por
+        ${lista.length} del archivo: ${lista.map(r => esc(r.n)).join(', ')}.</p>
+        <div class="zbtns">
+          <button class="btnp" onclick="confirmarImportar()">Sí, importar</button>
+          <button class="cancelbtn" onclick="cancelarImportar()">Cancelar</button>
+        </div>`;
+    } catch (e) {
+      recetasPorImportar = null;
+      zona.innerHTML = `<p class="zpreg" style="color:var(--rojo)">❌ ${esc(e.message)}</p>`;
+    }
+  };
+  rd.readAsText(f);
+}
+
+function confirmarImportar() {
+  if (!recetasPorImportar) return;
+  recetas = recetasPorImportar;
+  recetasPorImportar = null;
+  pventa = {};
+  recetas.forEach(r => { pventa[r.id] = r.pv; });
+  persistirRecetas();
+  renderRecetas();
+  renderCostos();
+  document.getElementById('imp-zona').innerHTML = '';
+  toast('Recetas importadas');
+}
+
+function cancelarImportar() {
+  recetasPorImportar = null;
+  document.getElementById('imp-zona').innerHTML = '';
 }
 
 // =============================================
@@ -1162,3 +1425,5 @@ if (MODO_REAL) {
   } catch(e) {}
 }
 </script>
+</body>
+</html>
