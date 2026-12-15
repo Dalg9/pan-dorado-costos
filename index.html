@@ -305,16 +305,23 @@ body {
 <!-- =============================================
      PANTALLA 4: OTROS COSTOS
      ============================================= -->
+<input type="file" id="foto-recibo" accept="image/*" style="display:none" onchange="leerFotoRecibo(event)">
 <div class="pnt" id="pnt-otros">
   <p class="stit">Otros costos</p>
   <p class="ssub">Valores que afectan todos los cálculos</p>
 
   <div class="card">
     <p class="ctit">⚡ Energía eléctrica</p>
-    <div class="aii">
-      <label class="alb">Valor del kWh en el recibo de luz ($)</label>
-      <p class="adsc">Búscalo en el recibo como "valor unitario" o "$/kWh".</p>
-      <input type="number" class="ain" id="aj-kwh" step="0.01" inputmode="decimal" oninput="previewEnergia()">
+    <button class="cancelbtn" onclick="pedirFoto('luz')">📷 Leer recibo de luz</button>
+    <div id="ocr-luz" style="margin-top:10px"></div>
+    <div class="maqgrid" style="margin-top:6px">
+      <div class="maqf"><label>Tarifa del kWh ("Total Cuv")</label><input type="number" id="aj-cu" step="0.01" inputmode="decimal" oninput="previewEnergia()"></div>
+      <div class="maqf"><label>Contribución (%)</label><input type="number" id="aj-contrib" step="1" inputmode="numeric" oninput="previewEnergia()"></div>
+    </div>
+    <div class="aii" style="margin-top:10px">
+      <label class="alb">Valor real del kWh (se calcula solo)</label>
+      <p class="adsc">Tarifa × (1 + contribución). Es el que el recibo llama "Valor kWh con CONT".</p>
+      <div class="horacalc" id="aj-kwh-calc">$0</div>
     </div>
     <div class="aii">
       <label class="alb">Potencia de cada máquina</label>
@@ -330,9 +337,11 @@ body {
   </div>
   <div class="card">
     <p class="ctit">🔥 Gas</p>
+    <button class="cancelbtn" onclick="pedirFoto('gas')">📷 Leer recibo de gas</button>
+    <div id="ocr-gas" style="margin-top:10px"></div>
     <div class="aii">
       <label class="alb">Valor del gas en el recibo del mes ($)</label>
-      <p class="adsc">Solo el gas: sin el aseo de Bioagrícola.</p>
+      <p class="adsc">Consumo + cargo fijo + contribución. Sin el aseo de Bioagrícola.</p>
       <input type="number" class="ain" id="aj-gasmes" inputmode="numeric" oninput="previewEnergia()">
     </div>
     <div class="maqgrid">
@@ -389,7 +398,7 @@ body {
     <p class="ctit">ℹ️ Acerca de</p>
     <p style="font-size:13px;color:var(--gris);line-height:1.6">
       Los precios, los ajustes y las recetas se guardan en la nube (Firebase), protegidos con tu cuenta de Google. Son los mismos en todos los celulares autorizados.<br><br>
-      Versión 2.2 · Panadería Pan Dorado · 2026
+      Versión 2.3 · Panadería Pan Dorado · 2026
     </p>
   </div>
 </div>
@@ -583,17 +592,20 @@ let precios  = {};
 let pventa   = {};
 // Valores base de los ajustes. El salario y la carga prestacional se cambian
 // en la pantalla "Otros costos"; la hora de trabajo se calcula sola.
-// tarifaKwh: valor del kWh en el recibo de luz.  kw: potencia de cada máquina (kW).
+// cuKwh: "Total Cuv Calculado" del recibo de luz.  contribLuz: % de contribución (comercial = 20).
+// kw: potencia de cada máquina (kW).
 // gasMes: valor SOLO del gas en el recibo (sin aseo).  horasGas: horas al día de horno + freidora.
-const AJUSTES_BASE = { tarifaKwh:888.15, kw:{ h:10, am:10, ci:10, ba:10 },
-                       gasMes:220745, horasGas:5.2, diasMes:26,
+const AJUSTES_BASE = { cuKwh:955.19, contribLuz:20, kw:{ h:10, am:10, ci:10, ba:10 },
+                       gasMes:178635, horasGas:5.2, diasMes:26,
                        salario:1750905, carga:39.2, umbBueno:30, umbBajo:0 };
 let ajustes  = { ...AJUSTES_BASE, labor:0, luzMin:{}, gas:0 };
 let fechas   = {};   // última fecha (AAAA-MM-DD) en que cambió cada precio
 // Hora de trabajo = salario x (1 + carga prestacional) / 240 horas al mes
 function recalcLabor() {
   ajustes.labor = Math.round(ajustes.salario * (1 + ajustes.carga / 100) / 240);
-  // LUZ: costo de 1 minuto de cada máquina = potencia (kW) ÷ 60 × tarifa del kWh
+  // LUZ: valor real del kWh = tarifa del recibo × (1 + contribución)
+  ajustes.tarifaKwh = ajustes.cuKwh * (1 + ajustes.contribLuz / 100);
+  // costo de 1 minuto de cada máquina = potencia (kW) ÷ 60 × valor real del kWh
   ajustes.luzMin = {};
   Object.keys(MAQUINAS).forEach(k => { ajustes.luzMin[k] = (ajustes.kw[k] || 0) / 60 * ajustes.tarifaKwh; });
   // GAS: costo de 1 minuto = gas del mes ÷ minutos de horno y freidora en el mes
@@ -693,7 +705,7 @@ const Nube = {
     if (!sesion || sesion.rol !== 'admin') return false;
     const datos = {
       precios, fechas,
-      ajustes: { tarifaKwh:ajustes.tarifaKwh, kw:ajustes.kw, gasMes:ajustes.gasMes,
+      ajustes: { cuKwh:ajustes.cuKwh, contribLuz:ajustes.contribLuz, kw:ajustes.kw, gasMes:ajustes.gasMes,
                  horasGas:ajustes.horasGas, diasMes:ajustes.diasMes, salario:ajustes.salario,
                  carga:ajustes.carga, umbBueno:ajustes.umbBueno, umbBajo:ajustes.umbBajo }
     };
@@ -882,14 +894,15 @@ function aplicarAjustes(sh) {
   fechas  = (sh && sh.fechas) || {};
   const g = (sh && sh.ajustes) || {};
   ajustes = { ...AJUSTES_BASE, ...g, kw:{ ...AJUSTES_BASE.kw, ...(g.kw || {}) }, labor:0, luzMin:{}, gas:0 };
-  delete ajustes.luz;   // valores viejos (antes de calcular con el recibo)
+  delete ajustes.luz; delete ajustes.tarifaKwh;   // valores de versiones anteriores
   recalcLabor();
   pintarAjustes();
   pintarFechaGeneral();
 }
 
 function pintarAjustes() {
-  document.getElementById('aj-kwh').value     = ajustes.tarifaKwh;
+  document.getElementById('aj-cu').value      = ajustes.cuKwh;
+  document.getElementById('aj-contrib').value = ajustes.contribLuz;
   Object.keys(MAQUINAS).forEach(k => { document.getElementById('aj-kw-' + k).value = ajustes.kw[k]; });
   document.getElementById('aj-gasmes').value  = ajustes.gasMes;
   document.getElementById('aj-horas').value   = ajustes.horasGas;
@@ -905,7 +918,8 @@ function pintarAjustes() {
 // Muestra el costo por minuto de luz (cada máquina) y de gas mientras se escribe
 function previewEnergia() {
   const v = id => parseFloat(document.getElementById(id).value) || 0;
-  const t = v('aj-kwh');
+  const t = v('aj-cu') * (1 + v('aj-contrib') / 100);
+  document.getElementById('aj-kwh-calc').textContent = fpd(t) + ' por kWh';
   document.getElementById('aj-luz-calc').innerHTML = Object.keys(MAQUINAS)
     .map(k => `${MAQUINAS[k]}: <b>${fp(v('aj-kw-' + k) / 60 * t)}</b>/min`).join(' · ');
   const min = v('aj-horas') * v('aj-dias') * 60;
@@ -1029,7 +1043,8 @@ function confirmarVigentes() {
 
 function guardarAjustes() {
   const num = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
-  ajustes.tarifaKwh = num('aj-kwh', AJUSTES_BASE.tarifaKwh);
+  ajustes.cuKwh      = num('aj-cu', AJUSTES_BASE.cuKwh);
+  ajustes.contribLuz = num('aj-contrib', AJUSTES_BASE.contribLuz);
   Object.keys(MAQUINAS).forEach(k => { ajustes.kw[k] = num('aj-kw-' + k, 10); });
   ajustes.gasMes   = num('aj-gasmes', AJUSTES_BASE.gasMes);
   ajustes.horasGas = num('aj-horas', AJUSTES_BASE.horasGas);
@@ -1291,6 +1306,170 @@ function guardarReceta(id) {
   cerrarModal();
   renderCostos();
   toast('Receta guardada');
+}
+
+// =============================================
+// LECTOR DE RECIBOS CON FOTO (OCR)
+// 1) Tesseract.js convierte la foto en texto, dentro del celular
+// 2) buscamos en ese texto los números que necesitamos
+// 3) la persona CONFIRMA antes de guardar
+// =============================================
+// ===== LECTOR DE RECIBOS (se copia igual dentro de index.html) =====
+// Convierte "161.051" -> 161051, "955.19" -> 955.19, "$1,188,641" -> 1188641
+function numCO(s) {
+  s = String(s).replace(/[^\d.,]/g, '');
+  const m = s.match(/^(.*?)[.,](\d{1,2})$/);          // termina en 1-2 dígitos: decimales
+  if (m) return parseFloat(m[1].replace(/[.,]/g, '') + '.' + m[2]);
+  return parseFloat(s.replace(/[.,]/g, ''));            // si no, los puntos/comas son de miles
+}
+function leerReciboLuz(txt) {
+  const r = {};
+  const lin = txt.split('\n').find(l => /cuv|calculado/i.test(l));
+  if (lin) {
+    const nums = lin.match(/\d{3,4}[.,]\d{2}(?!\d)/g);
+    if (nums) { const v = numCO(nums[nums.length - 1]); if (v > 200 && v < 5000) r.cu = v; }
+  }
+  const c = txt.match(/CONTRIBUCI[OÓ0]N\s*\(\s*(\d{1,2})\s*%/i);
+  if (c) r.contrib = parseInt(c[1], 10);
+  const k = txt.match(/(\d{1,2}[.,]?\d{3}[.,]\d{2})\s*\(?\s*valor\s*kwh\s*con/i);
+  if (k) r.kwhCont = numCO(k[1]);
+  return r;
+}
+function leerReciboGas(txt) {
+  const r = {};
+  const val = re => { const m = txt.match(re); return m ? numCO(m[1]) : null; };
+  r.consumo  = val(/consumo\s*[—\-–_.]*\s*\$\s*([\d.,]{4,})/i);
+  r.cargo    = val(/cargo\s*fijo\s*[—\-–_.]*\s*\$\s*([\d.,]{3,})/i);
+  // tolera letras perdidas: "contribución", "contrbucón", "contribucion"...
+  r.contribV = val(/contr[a-záéíóúñ!]*\s*[+\-—–_.]*\s*\$\s*([\d.,]{3,})/i);
+  const m3 = txt.match(/consumo\s*m3\s*:?\s*(\d{1,4})\b/i); if (m3) r.m3 = parseInt(m3[1], 10);
+  // tarifa por m3: el número con decimales que más se repite (aparece en cada rango)
+  const cand = (txt.match(/\b\d{4}[.,]\d{2}\b/g) || []).map(numCO).filter(v => v > 500 && v < 20000);
+  if (cand.length) r.tarifaM3 = cand.sort((x, y) => cand.filter(v => v === y).length - cand.filter(v => v === x).length)[0];
+  if (!r.consumo && r.m3 && r.tarifaM3) r.consumo = Math.round(r.m3 * r.tarifaM3);
+  if (r.consumo) r.total = r.consumo + (r.cargo || 0) + (r.contribV || 0);
+  Object.keys(r).forEach(k => r[k] == null && delete r[k]);
+  return r;
+}
+
+const OCR = {
+  w: null,
+  cargarLibreria() {
+    if (window.Tesseract) return Promise.resolve();
+    return new Promise((ok, fallo) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      sc.onload = ok;
+      sc.onerror = () => fallo(new Error('No se pudo cargar el lector de fotos. Revisa el internet.'));
+      document.head.appendChild(sc);
+    });
+  },
+  async lector() {
+    if (this.w) return this.w;
+    await this.cargarLibreria();
+    this.w = await Tesseract.createWorker('spa', 1, {
+      langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int'
+    });
+    return this.w;
+  }
+};
+
+// Dibuja la foto en un lienzo (canvas): la achica a 2200 px y la gira "grados"
+function fotoEnLienzo(img, grados) {
+  const esc = Math.min(1, 2200 / Math.max(img.width, img.height));
+  const w = Math.round(img.width * esc), h = Math.round(img.height * esc);
+  const c = document.createElement('canvas');
+  const lado = (grados % 180 !== 0);
+  c.width = lado ? h : w; c.height = lado ? w : h;
+  const x = c.getContext('2d');
+  x.translate(c.width / 2, c.height / 2);
+  x.rotate(grados * Math.PI / 180);
+  x.drawImage(img, -w / 2, -h / 2, w, h);
+  return c;
+}
+
+let tipoRecibo = null;
+function pedirFoto(tipo) {
+  tipoRecibo = tipo;
+  document.getElementById('foto-recibo').click();
+}
+
+async function leerFotoRecibo(ev) {
+  const f = ev.target.files[0];
+  ev.target.value = '';
+  if (!f) return;
+  const tipo = tipoRecibo;
+  const zona = document.getElementById('ocr-' + tipo);
+  const aviso = t => { zona.innerHTML = `<p class="zpreg" style="color:var(--cafe-oscuro)">⏳ ${t}</p>`; };
+  try {
+    aviso('Preparando el lector… (la primera vez tarda un poco)');
+    const w = await OCR.lector();
+    const img = await new Promise((ok, fallo) => {
+      const im = new Image();
+      im.onload = () => ok(im);
+      im.onerror = () => fallo(new Error('No se pudo abrir esa foto.'));
+      im.src = URL.createObjectURL(f);
+    });
+    // Si la foto está de lado, la giramos y volvemos a intentar
+    const giros = [0, 90, 270, 180];
+    let datos = {};
+    for (let n = 0; n < giros.length; n++) {
+      aviso(`Leyendo el recibo… (intento ${n + 1} de 4)`);
+      const { data } = await w.recognize(fotoEnLienzo(img, giros[n]));
+      window.ultimoTextoRecibo = data.text;   // para revisar qué leyó, si algo falla
+      datos = (tipo === 'luz') ? leerReciboLuz(data.text) : leerReciboGas(data.text);
+      if (Object.keys(datos).length) break;
+    }
+    URL.revokeObjectURL(img.src);
+    mostrarLectura(tipo, datos);
+  } catch (e) {
+    zona.innerHTML = `<p class="zpreg" style="color:var(--rojo)">❌ ${esc(e.message)}</p>`;
+  }
+}
+
+// Pesos con decimales (para tarifas como $955,19)
+function fpd(n) { return '$' + Number(n).toLocaleString('es-CO', { maximumFractionDigits: 2 }); }
+
+// Muestra lo que encontró y pide confirmar. Nada se guarda sin tocar "Usar".
+function mostrarLectura(tipo, d) {
+  const zona = document.getElementById('ocr-' + tipo);
+  const nada = `<p class="zpreg" style="color:var(--rojo)">No encontré los datos. Prueba otra foto: de frente, con buena luz y sin sombras.</p>`;
+  if (tipo === 'luz') {
+    if (d.cu == null && d.contrib == null) { zona.innerHTML = nada; return; }
+    const cu = d.cu ?? ajustes.cuKwh, co = d.contrib ?? ajustes.contribLuz;
+    zona.innerHTML = `
+      <p class="zpreg" style="color:var(--cafe-oscuro)">Encontré en el recibo:<br>
+        ${d.cu != null ? '✔ Tarifa "Total Cuv": <b>' + fpd(d.cu) + '</b>' : '— Tarifa: no la vi (dejo la actual)'}<br>
+        ${d.contrib != null ? '✔ Contribución: <b>' + d.contrib + '%</b>' : '— Contribución: no la vi (dejo ' + co + '%)'}<br>
+        Valor real del kWh: <b>${fpd(cu * (1 + co / 100))}</b>. Revisa que coincida con tu recibo.</p>
+      <div class="zbtns">
+        <button class="btnp" onclick="usarLectura('luz', ${cu}, ${co})">Usar estos valores</button>
+        <button class="cancelbtn" onclick="document.getElementById('ocr-luz').innerHTML=''">Cancelar</button>
+      </div>`;
+  } else {
+    if (d.total == null) { zona.innerHTML = nada; return; }
+    zona.innerHTML = `
+      <p class="zpreg" style="color:var(--cafe-oscuro)">Encontré en el recibo:<br>
+        ✔ Consumo: <b>${fp(d.consumo)}</b>${d.m3 ? ' (' + d.m3 + ' m³)' : ''}<br>
+        ${d.cargo != null ? '✔ Cargo fijo: <b>' + fp(d.cargo) + '</b>' : '— Cargo fijo: no lo vi'}<br>
+        ${d.contribV != null ? '✔ Contribución: <b>' + fp(d.contribV) + '</b>' : '— Contribución: no la vi'}<br>
+        Total del gas: <b>${fp(d.total)}</b>. Revisa que coincida con tu recibo.</p>
+      <div class="zbtns">
+        <button class="btnp" onclick="usarLectura('gas', ${d.total})">Usar este valor</button>
+        <button class="cancelbtn" onclick="document.getElementById('ocr-gas').innerHTML=''">Cancelar</button>
+      </div>`;
+  }
+}
+
+function usarLectura(tipo, a, b) {
+  if (tipo === 'luz') {
+    document.getElementById('aj-cu').value = a;
+    document.getElementById('aj-contrib').value = b;
+  } else {
+    document.getElementById('aj-gasmes').value = a;
+  }
+  document.getElementById('ocr-' + tipo).innerHTML = '';
+  guardarAjustes();      // recalcula, guarda en la nube y avisa "Cambios guardados"
 }
 
 // =============================================
